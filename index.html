@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>藤原氏系譜資料集（官位・位階対照）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase SDK (Compat版: 単一HTMLでそのまま動作) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    body {
+      background-color: #ffffff;
+      color: #222222;
+      font-family: "MS PGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .classic-link {
+      color: #0000cc;
+      text-decoration: underline;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+      font: inherit;
+    }
+    .classic-link:hover {
+      color: #cc0000;
+    }
+    .classic-btn {
+      background-color: #efefef;
+      color: #111111;
+      border: 1px solid #888888;
+      padding: 2px 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .classic-btn:hover {
+      background-color: #e2e2e2;
+    }
+    .classic-btn:active {
+      background-color: #d5d5d5;
+    }
+    .tree-children {
+      position: relative;
+      padding-left: 18px;
+      margin-left: 7px;
+      border-left: 1px solid #777777;
+    }
+    .tree-node-wrapper {
+      position: relative;
+    }
+    .tree-node-wrapper::before {
+      content: "";
+      position: absolute;
+      top: 11px;
+      left: -18px;
+      width: 18px;
+      height: 1px;
+      background-color: #777777;
+    }
+    .tree-root > .tree-node-wrapper::before {
+      display: none;
+    }
+    .toggle-box {
+      width: 15px;
+      height: 15px;
+      line-height: 13px;
+      text-align: center;
+      font-family: monospace;
+      font-size: 12px;
+      background-color: #f8f8f8;
+      border: 1px solid #777777;
+      color: #222222;
+      cursor: pointer;
+      flex-shrink: 0;
+      margin-top: 3px;
+    }
+    .toggle-box:hover {
+      background-color: #e8e8e8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ==================== ヘッダー ==================== -->
+  <header class="border-b-2 border-[#444444] bg-[#f4f4f4]">
+    <div class="max-w-7xl mx-auto px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div>
+        <h1 class="text-lg font-bold text-[#111111] tracking-wide">
+          ■ 藤原氏系譜資料集 ― 最終官位・位階・贈官位一覧
+        </h1>
+        <p class="text-[11px] text-[#555555]" id="sync-status">
+          データベース接続中...
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button id="btn-auth" onclick="toggleAuth()" class="classic-btn">管理者ログイン</button>
+        <button id="btn-add-top" onclick="openAddModal('')" class="hidden classic-btn font-bold">新規人物追加</button>
+        <button id="btn-import-js" onclick="importInitialDataToFirestore()" class="hidden classic-btn">data.js一括移行</button>
+        <button onclick="openExportModal()" class="classic-btn">データコード出力</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 検索・絞り込みバー ==================== -->
+  <section class="bg-[#fafafa] border-b border-[#cccccc]">
+    <div class="max-w-7xl mx-auto px-3 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+      
+      <!-- 流派・時代絞り込み -->
+      <div class="flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-center gap-1" id="branch-filters">
+          <span class="font-bold text-[#333333] mr-1">【流派】</span>
+          <button data-branch="all" class="filter-btn active px-2 py-0.5 text-xs border border-[#555555] bg-[#333333] text-white font-bold">すべて</button>
+          <button data-branch="始祖" class="filter-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">始祖</button>
+          <button data-branch="北家" class="filter-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#003399] hover:bg-[#eeeeee]">北家</button>
+          <button data-branch="南家" class="filter-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#880000] hover:bg-[#eeeeee]">南家</button>
+          <button data-branch="式家" class="filter-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#005522] hover:bg-[#eeeeee]">式家</button>
+          <button data-branch="京家" class="filter-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#664400] hover:bg-[#eeeeee]">京家</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1" id="era-filters">
+          <span class="font-bold text-[#333333] mr-1">【時代】</span>
+          <button data-era="all" class="era-btn active px-2 py-0.5 text-xs border border-[#555555] bg-[#333333] text-white font-bold">全時代</button>
+          <button data-era="飛鳥" class="era-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">飛鳥</button>
+          <button data-era="奈良" class="era-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">奈良</button>
+          <button data-era="平安" class="era-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">平安</button>
+          <button data-era="鎌倉" class="era-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">鎌倉</button>
+          <button data-era="南北朝" class="era-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">南北朝</button>
+          <button data-era="室町" class="era-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">室町</button>
+          <button data-era="戦国" class="era-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">戦国</button>
+          <button data-era="江戸" class="era-btn px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">江戸</button>
+        </div>
+      </div>
+
+      <!-- 検索と表示形式 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1">
+          <label for="search-input" class="text-xs font-bold text-[#333333]">検索：</label>
+          <input type="text" id="search-input" placeholder="氏名・時代・官位・位階・備考" 
+            class="w-48 sm:w-56 px-1.5 py-0.5 text-xs bg-white border border-[#888888] focus:outline-none focus:border-[#0000cc]">
+          <button id="clear-search" onclick="clearSearch()" class="hidden classic-btn text-[11px]">クリア</button>
+        </div>
+
+        <div class="flex items-center gap-1 border-l border-[#cccccc] pl-2">
+          <span class="text-xs text-[#444444]">表示：</span>
+          <button id="tab-tree" onclick="switchView('tree')" class="px-2 py-0.5 text-xs border border-[#555555] bg-[#333333] text-white font-bold">
+            系図ツリー
+          </button>
+          <button id="tab-table" onclick="switchView('table')" class="px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]">
+            一覧表
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== メインコンテンツ ==================== -->
+  <main class="flex-grow max-w-7xl w-full mx-auto px-3 py-4 flex flex-col lg:flex-row gap-4">
+    
+    <!-- 左側：系図・一覧表 -->
+    <div class="flex-grow min-w-0">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2 pb-1 border-b border-[#aaaaaa] text-xs">
+        <div id="result-count" class="font-bold text-[#333333]">該当：0 名</div>
+        <div id="tree-controls" class="flex items-center gap-2">
+          <span>ツリー操作：</span>
+          <button onclick="expandAllNodes()" class="classic-link">[全展開]</button>
+          <button onclick="collapseAllNodes()" class="classic-link">[全縮小]</button>
+          <button onclick="collapseToGeneration(3)" class="classic-link">[四家まで縮小]</button>
+        </div>
+      </div>
+
+      <!-- 1. 階層ツリービュー -->
+      <div id="view-tree" class="bg-white border border-[#999999] p-3 sm:p-4 overflow-x-auto">
+        <div id="tree-container" class="tree-root min-w-[320px]"></div>
+      </div>
+
+      <!-- 2. 一覧テーブルビュー -->
+      <div id="view-table" class="hidden bg-white border border-[#999999] overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-[#e8e8e8] border-b border-[#888888] text-[#111111]">
+                <th class="py-1.5 px-2 border-r border-[#bbbbbb] whitespace-nowrap">世</th>
+                <th class="py-1.5 px-2 border-r border-[#bbbbbb] whitespace-nowrap">流派</th>
+                <th class="py-1.5 px-2 border-r border-[#bbbbbb] whitespace-nowrap">氏名（読み）</th>
+                <th class="py-1.5 px-2 border-r border-[#bbbbbb] whitespace-nowrap">生没年（時代）</th>
+                <th class="py-1.5 px-2 border-r border-[#bbbbbb] whitespace-nowrap">父</th>
+                <th class="py-1.5 px-2 border-r border-[#bbbbbb] whitespace-nowrap">最終官位</th>
+                <th class="py-1.5 px-2 border-r border-[#bbbbbb] whitespace-nowrap">最終位階</th>
+                <th class="py-1.5 px-2 border-r border-[#bbbbbb] whitespace-nowrap">贈官・贈位</th>
+                <th class="py-1.5 px-2">備考・通称</th>
+              </tr>
+            </thead>
+            <tbody id="table-body" class="divide-y divide-[#cccccc]"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右側：人物詳細データ枠 -->
+    <aside id="detail-panel" class="w-full lg:w-80 xl:w-96 shrink-0">
+      <div class="bg-[#fafafa] border border-[#888888] p-3 sticky top-3">
+        <div class="bg-[#e8e8e8] border border-[#bbbbbb] px-2 py-1 mb-3 flex items-center justify-between">
+          <span class="font-bold text-xs text-[#111111]">◆ 人物詳細データ</span>
+          <button id="btn-close-detail" onclick="closeDetail()" class="hidden classic-link text-xs">[解除]</button>
+        </div>
+
+        <div id="detail-empty" class="py-8 px-2 text-center text-xs text-[#555555]">
+          <p>左の系図または一覧表から人物名を選択すると、ここに詳細情報が表示されます。</p>
+        </div>
+
+        <div id="detail-content" class="hidden space-y-3 text-xs">
+          <div>
+            <div class="text-[11px] text-[#555555]" id="det-reading">ふじわら の かまたり</div>
+            <div class="flex flex-wrap items-baseline gap-2 mt-0.5">
+              <h2 id="det-name" class="text-lg font-bold text-[#111111]">藤原 鎌足</h2>
+              <span class="text-[#444444]">（<span id="det-gen">1世</span> / <span id="det-branch" class="font-bold">始祖</span>）</span>
+              <span id="det-choja" class="hidden text-xs font-bold text-[#aa0000]">【藤原氏長者】</span>
+            </div>
+          </div>
+
+          <table class="w-full border border-[#999999] border-collapse bg-white">
+            <tbody>
+              <tr class="border-b border-[#cccccc]">
+                <th class="bg-[#f0f0f0] text-[#333333] py-1 px-2 text-left w-24 border-r border-[#cccccc]">生没年・時代</th>
+                <td id="det-lifespan" class="py-1 px-2 text-[#222222]">-</td>
+              </tr>
+              <tr class="border-b border-[#cccccc]">
+                <th class="bg-[#f0f0f0] text-[#333333] py-1 px-2 text-left w-24 border-r border-[#cccccc]">最終官位</th>
+                <td id="det-office" class="py-1 px-2 font-bold text-[#111111]">内大臣</td>
+              </tr>
+              <tr class="border-b border-[#cccccc]">
+                <th class="bg-[#f0f0f0] text-[#333333] py-1 px-2 text-left border-r border-[#cccccc]">最終位階</th>
+                <td id="det-rank" class="py-1 px-2 font-bold text-[#111111]">大織冠</td>
+              </tr>
+              <tr>
+                <th class="bg-[#f0f0f0] text-[#333333] py-1 px-2 text-left border-r border-[#cccccc]">贈官・贈位</th>
+                <td id="det-posthumous" class="py-1 px-2 text-[#222222]">-</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <table class="w-full border border-[#999999] border-collapse bg-white">
+            <tbody>
+              <tr class="border-b border-[#cccccc]">
+                <th class="bg-[#f0f0f0] text-[#333333] py-1 px-2 text-left w-16 border-r border-[#cccccc]">父</th>
+                <td id="det-father" class="py-1 px-2">-</td>
+              </tr>
+              <tr>
+                <th class="bg-[#f0f0f0] text-[#333333] py-1 px-2 text-left border-r border-[#cccccc] align-top">子</th>
+                <td id="det-children" class="py-1 px-2 leading-relaxed">-</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div>
+            <div class="font-bold text-[#333333] mb-1">【備考・事績】</div>
+            <div id="det-note" class="bg-white border border-[#cccccc] p-2 text-[#222222] leading-relaxed">-</div>
+          </div>
+
+          <!-- ログイン時のみ表示される編集メニュー -->
+          <div id="detail-edit-actions" class="hidden pt-2 border-t border-[#cccccc] flex flex-wrap gap-1.5">
+            <button id="btn-add-child" class="classic-btn font-bold w-full text-center py-1">
+              この人物の「子」を追加する
+            </button>
+            <button id="btn-edit-person" class="classic-btn flex-grow text-center">
+              データを編集
+            </button>
+            <button id="btn-delete-person" class="classic-btn text-[#aa0000]">
+              削除
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ==================== モーダル：人物追加・編集 ==================== -->
+  <div id="person-modal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3">
+    <div class="bg-white border-2 border-[#444444] max-w-lg w-full max-h-[90vh] overflow-y-auto p-4">
+      <div class="bg-[#e8e8e8] border border-[#999999] px-2.5 py-1.5 mb-3 flex items-center justify-between">
+        <h3 id="modal-title" class="font-bold text-sm text-[#111111]">新規人物の追加</h3>
+        <button onclick="closePersonModal()" class="classic-link text-xs">[閉じる]</button>
+      </div>
+
+      <form id="person-form" onsubmit="savePerson(event)" class="space-y-2.5 text-xs">
+        <input type="hidden" id="form-id">
+        
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block font-bold mb-0.5">氏名 <span class="text-[#cc0000]">*</span></label>
+            <input type="text" id="form-name" required placeholder="例：藤原 頼通" class="w-full px-2 py-1 border border-[#888888]">
+          </div>
+          <div>
+            <label class="block font-bold mb-0.5">読み（ふりがな）</label>
+            <input type="text" id="form-reading" placeholder="例：ふじわら の よりみち" class="w-full px-2 py-1 border border-[#888888]">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label class="block font-bold mb-0.5">世代（鎌足=1） <span class="text-[#cc0000]">*</span></label>
+            <input type="number" id="form-generation" required min="1" max="50" value="12" class="w-full px-2 py-1 border border-[#888888]">
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-bold mb-0.5">家系・流派 <span class="text-[#cc0000]">*</span></label>
+            <input type="text" id="form-branch" required list="branch-suggestions" placeholder="例：北家・摂関流" class="w-full px-2 py-1 border border-[#888888]">
+            <datalist id="branch-suggestions">
+              <option value="始祖">
+              <option value="北家">
+              <option value="北家・摂関流">
+              <option value="北家・小野宮流">
+              <option value="北家・九条流">
+              <option value="北家・御堂流">
+              <option value="北家・小黒麻呂流">
+              <option value="南家">
+              <option value="式家">
+              <option value="京家">
+            </datalist>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-bold mb-0.5">父（親ノード）</label>
+          <select id="form-fatherId" class="w-full px-2 py-1 border border-[#888888] bg-white">
+            <option value="">（なし / 最上位として表示）</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+          <div>
+            <label class="block font-bold mb-0.5">生年（西暦）</label>
+            <input type="number" id="form-birthYear" placeholder="例：966" oninput="updateModalEraPreview()" class="w-full px-2 py-1 border border-[#888888]">
+          </div>
+          <div>
+            <label class="block font-bold mb-0.5">没年（西暦）</label>
+            <input type="number" id="form-deathYear" placeholder="例：1028" oninput="updateModalEraPreview()" class="w-full px-2 py-1 border border-[#888888]">
+          </div>
+          <div class="pb-1">
+            <span class="text-[11px] text-[#555555]">判定時代：</span>
+            <span id="form-era-preview" class="font-bold text-[#003399]">-</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block font-bold mb-0.5">最終官位（生前）</label>
+            <input type="text" id="form-office" oninput="toggleOfficeDatalist(this)" onfocus="toggleOfficeDatalist(this)" placeholder="例：下総守、摂政・太政大臣" class="w-full px-2 py-1 border border-[#888888]">
+            <datalist id="office-suggestions">
+              <option value="摂政・関白・太政大臣">
+              <option value="摂政・太政大臣">
+              <option value="関白・太政大臣">
+              <option value="太政大臣">
+              <option value="摂政">
+              <option value="関白">
+              <option value="内覧">
+              <option value="左大臣">
+              <option value="右大臣">
+              <option value="内大臣">
+              <option value="知太政官事">
+              <option value="大納言">
+              <option value="権大納言">
+              <option value="中納言">
+              <option value="権中納言">
+              <option value="参議">
+              <option value="非参議">
+              <option value="左大弁">
+              <option value="右大弁">
+              <option value="左中弁">
+              <option value="右中弁">
+              <option value="左少弁">
+              <option value="右少弁">
+              <option value="権左中弁">
+              <option value="権右中弁">
+              <option value="大外記">
+              <option value="少納言">
+              <option value="蔵人別当">
+              <option value="蔵人頭">
+              <option value="五位蔵人">
+              <option value="六位蔵人">
+              <option value="検非違使別当">
+              <option value="検非違使佐">
+              <option value="勘解由長官">
+              <option value="勘解由次官">
+              <option value="中務卿">
+              <option value="中務大輔">
+              <option value="中務少輔">
+              <option value="侍従">
+              <option value="大内記">
+              <option value="式部卿">
+              <option value="式部大輔">
+              <option value="式部少輔">
+              <option value="文章博士">
+              <option value="大学頭">
+              <option value="治部卿">
+              <option value="治部大輔">
+              <option value="治部少輔">
+              <option value="玄蕃頭">
+              <option value="諸陵頭">
+              <option value="民部卿">
+              <option value="民部大輔">
+              <option value="民部少輔">
+              <option value="主計頭">
+              <option value="主税頭">
+              <option value="兵部卿">
+              <option value="兵部大輔">
+              <option value="兵部少輔">
+              <option value="刑部卿">
+              <option value="刑部大輔">
+              <option value="刑部少輔">
+              <option value="大判事">
+              <option value="大蔵卿">
+              <option value="大蔵大輔">
+              <option value="大蔵少輔">
+              <option value="宮内卿">
+              <option value="宮内大輔">
+              <option value="宮内少輔">
+              <option value="大膳大夫">
+              <option value="木工頭">
+              <option value="大炊頭">
+              <option value="主殿頭">
+              <option value="典薬頭">
+              <option value="掃部頭">
+              <option value="内膳奉膳">
+              <option value="弾正尹">
+              <option value="弾正大弼">
+              <option value="弾正少弼">
+              <option value="左京大夫">
+              <option value="右京大夫">
+              <option value="左京亮">
+              <option value="右京亮">
+              <option value="修理大夫">
+              <option value="皇太后宮大夫">
+              <option value="中宮大夫">
+              <option value="中宮権大夫">
+              <option value="皇后宮大夫">
+              <option value="春宮大夫">
+              <option value="春宮権大夫">
+              <option value="春宮亮">
+              <option value="斎宮頭">
+              <option value="斎院長官">
+              <option value="左近衛大将">
+              <option value="右近衛大将">
+              <option value="左近衛中将">
+              <option value="右近衛中将">
+              <option value="左近衛権中将">
+              <option value="右近衛権中将">
+              <option value="左近衛少将">
+              <option value="右近衛少将">
+              <option value="左近衛将監">
+              <option value="右近衛将監">
+              <option value="左衛門督">
+              <option value="右衛門督">
+              <option value="左衛門佐">
+              <option value="右衛門佐">
+              <option value="左兵衛督">
+              <option value="右兵衛督">
+              <option value="左兵衛佐">
+              <option value="右兵衛佐">
+              <option value="左馬頭">
+              <option value="右馬頭">
+              <option value="兵庫頭">
+              <option value="大宰帥">
+              <option value="大宰権帥">
+              <option value="大宰大弐">
+              <option value="大宰少弐">
+              <option value="鎮守府将軍">
+              <option value="征夷大将軍">
+              <option value="秋田城介">
+              <option value="山城守"><option value="山城介">
+              <option value="大和守"><option value="大和介">
+              <option value="河内守"><option value="河内介">
+              <option value="和泉守">
+              <option value="摂津守"><option value="摂津介">
+              <option value="伊賀守">
+              <option value="伊勢守"><option value="伊勢介">
+              <option value="志摩守">
+              <option value="尾張守"><option value="尾張介">
+              <option value="三河守"><option value="三河介">
+              <option value="遠江守"><option value="遠江介">
+              <option value="駿河守"><option value="駿河介">
+              <option value="伊豆守">
+              <option value="甲斐守"><option value="甲斐介">
+              <option value="相模守"><option value="相模介">
+              <option value="武蔵守"><option value="武蔵介">
+              <option value="安房守">
+              <option value="上総介"><option value="上総大掾">
+              <option value="下総守"><option value="下総介"><option value="下総大掾">
+              <option value="常陸介"><option value="常陸大掾">
+              <option value="近江守"><option value="近江介">
+              <option value="美濃守"><option value="美濃介">
+              <option value="飛騨守">
+              <option value="信濃守"><option value="信濃介">
+              <option value="上野介"><option value="上野大掾">
+              <option value="下野守"><option value="下野介"><option value="下野大掾">
+              <option value="陸奥守"><option value="陸奥介">
+              <option value="出羽守"><option value="出羽介">
+              <option value="若狭守">
+              <option value="越前守"><option value="越前介">
+              <option value="加賀守"><option value="加賀介">
+              <option value="能登守">
+              <option value="越中守"><option value="越中介">
+              <option value="越後守"><option value="越後介">
+              <option value="佐渡守">
+              <option value="丹波守"><option value="丹波介">
+              <option value="丹後守">
+              <option value="但馬守"><option value="但馬介">
+              <option value="因幡守"><option value="伯耆守"><option value="出雲守"><option value="石見守"><option value="隠岐守">
+              <option value="播磨守"><option value="播磨介">
+              <option value="美作守">
+              <option value="備前守"><option value="備前介">
+              <option value="備中守"><option value="備後守"><option value="安芸守"><option value="周防守"><option value="長門守">
+              <option value="紀伊守"><option value="淡路守"><option value="阿波守">
+              <option value="讃岐守"><option value="讃岐介">
+              <option value="伊予守"><option value="伊予介">
+              <option value="土佐守">
+              <option value="筑前守"><option value="筑後守"><option value="豊前守"><option value="豊後守">
+              <option value="肥前守"><option value="肥後守"><option value="日向守"><option value="大隅守"><option value="薩摩守">
+              <option value="壱岐守"><option value="対馬守">
+            </datalist>
+          </div>
+          <div>
+            <label class="block font-bold mb-0.5">最終位階（生前）</label>
+            <input type="text" id="form-rank" list="rank-suggestions" placeholder="例：従一位" class="w-full px-2 py-1 border border-[#888888]">
+            <datalist id="rank-suggestions">
+              <option value="大織冠">
+              <option value="正一位"><option value="従一位">
+              <option value="正二位"><option value="従二位">
+              <option value="正三位"><option value="従三位">
+              <option value="正四位上"><option value="正四位下">
+              <option value="従四位上"><option value="従四位下">
+              <option value="正五位上"><option value="正五位下">
+              <option value="従五位上"><option value="従五位下">
+            </datalist>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-bold mb-0.5">贈官・贈位（死後の追贈）</label>
+          <input type="text" id="form-posthumous" placeholder="例：贈正一位（なければ空欄）" class="w-full px-2 py-1 border border-[#888888]">
+        </div>
+
+        <div class="pt-1">
+          <label class="inline-flex items-center gap-1.5 font-bold text-[#aa0000] cursor-pointer">
+            <input type="checkbox" id="form-isUjinoChoja" class="border border-[#888888]">
+            <span>藤原氏長者（氏長者経験者）</span>
+          </label>
+        </div>
+
+        <div>
+          <label class="block font-bold mb-0.5">備考・通称・事績</label>
+          <textarea id="form-note" rows="2" placeholder="例：宇治殿。平等院鳳凰堂を建立。" class="w-full px-2 py-1 border border-[#888888]"></textarea>
+        </div>
+
+        <div class="pt-2 border-t border-[#cccccc] flex justify-end gap-2">
+          <button type="button" onclick="closePersonModal()" class="classic-btn">キャンセル</button>
+          <button type="submit" class="classic-btn font-bold">クラウドに保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== モーダル：データ書き出し（バックアップ用） ==================== -->
+  <div id="export-modal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-3">
+    <div class="bg-white border-2 border-[#444444] max-w-2xl w-full max-h-[90vh] flex flex-col p-4">
+      <div class="bg-[#e8e8e8] border border-[#999999] px-2.5 py-1.5 mb-2 flex items-center justify-between">
+        <h3 class="font-bold text-sm text-[#111111]">系譜データ出力（ローカルバックアップ用）</h3>
+        <button onclick="closeExportModal()" class="classic-link text-xs">[閉じる]</button>
+      </div>
+      <p class="text-xs text-[#444444] mb-2">
+        現在のクラウドデータをローカルの <code class="bg-[#f0f0f0] border border-[#cccccc] px-1">data.js</code> 形式で書き出します。
+      </p>
+      <textarea id="export-textarea" readonly rows="12" class="w-full p-2 font-mono text-xs bg-[#f9f9f9] text-[#111111] border border-[#888888] mb-2.5"></textarea>
+      <div class="flex justify-end items-center gap-2">
+        <span id="copy-feedback" class="text-xs font-bold text-[#006600] hidden">コピーしました</span>
+        <button onclick="copyExportData()" class="classic-btn font-bold">
+          クリップボードにコピー
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="border-t border-[#999999] bg-[#f4f4f4] py-3 px-3 mt-8 text-center text-xs text-[#555555]">
+    <p>藤原氏系譜資料集 ／ クラウド同期データベース版</p>
+  </footer>
+
+  <!-- 初期移行用のローカル data.js（存在しなくてもエラーにならないよう optional 扱い） -->
+  <script src="./data.js"></script>
+  <script>
+    // =========================================================================
+    
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyAowObr6L4yjeEbemBlnexgcLJinVRYVxU",
+      authDomain: "fujirawa-keizu.firebaseapp.com",
+      projectId: "fujirawa-keizu",
+      storageBucket: "fujirawa-keizu.firebasestorage.app",
+      messagingSenderId: "723182178648",
+      appId: "1:723182178648:web:73b8daf9d09052f2c8552d"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+    const COLLECTION_NAME = 'fujiwara_people';
+
+    let people = [];
+    let currentUser = null;
+    let isFirstLoad = true;
+    let currentView = 'tree';
+    let currentBranch = 'all';
+    let currentEra = 'all';
+    let searchQuery = '';
+    let selectedPersonId = null;
+    let collapsedIds = new Set();
+
+    // 西暦から時代名を判定
+    function getEraFromYear(year) {
+      if (year === null || year === undefined || year === '' || isNaN(year)) return null;
+      const y = Number(year);
+      if (y < 593) return '古墳';
+      if (y < 710) return '飛鳥';
+      if (y < 794) return '奈良';
+      if (y < 1185) return '平安';
+      if (y < 1333) return '鎌倉';
+      if (y < 1392) return '南北朝';
+      if (y < 1573) return '室町';
+      if (y < 1603) return '安土桃山';
+      if (y < 1868) return '江戸';
+      return '近現代';
+    }
+
+    function getEraLabel(person) {
+      const bEra = getEraFromYear(person.birthYear);
+      const dEra = getEraFromYear(person.deathYear);
+      if (!bEra && !dEra) return '';
+      if (bEra && dEra) {
+        return bEra === dEra ? bEra : `${bEra}〜${dEra}`;
+      }
+      return bEra || dEra;
+    }
+
+    function formatLifespan(person) {
+      const b = person.birthYear ? `${person.birthYear}年` : '不詳';
+      const d = person.deathYear ? `${person.deathYear}年` : '不詳';
+      if (!person.birthYear && !person.deathYear) return '';
+      return `${b} - ${d}`;
+    }
+
+    function updateModalEraPreview() {
+      const bVal = document.getElementById('form-birthYear').value;
+      const dVal = document.getElementById('form-deathYear').value;
+      const label = getEraLabel({
+        birthYear: bVal ? parseInt(bVal, 10) : null,
+        deathYear: dVal ? parseInt(dVal, 10) : null
+      });
+      document.getElementById('form-era-preview').textContent = label ? `${label}時代` : '-';
+    }
+
+    function toggleOfficeDatalist(inputEl) {
+      if (inputEl.value.trim().length > 0) {
+        inputEl.setAttribute('list', 'office-suggestions');
+      } else {
+        inputEl.removeAttribute('list');
+      }
+    }
+
+    // 認証状態の監視（ログイン時のみ追加・編集ボタンを表示）
+    auth.onAuthStateChanged(user => {
+      currentUser = user;
+      const btnAuth = document.getElementById('btn-auth');
+      const btnAddTop = document.getElementById('btn-add-top');
+      const btnImport = document.getElementById('btn-import-js');
+      const detailActions = document.getElementById('detail-edit-actions');
+
+      if (user) {
+        btnAuth.textContent = `ログアウト (${user.email})`;
+        btnAddTop.classList.remove('hidden');
+        if (typeof INITIAL_GENEALOGY_DATA !== 'undefined') {
+          btnImport.classList.remove('hidden');
+        }
+        detailActions.classList.remove('hidden');
+      } else {
+        btnAuth.textContent = '管理者ログイン';
+        btnAddTop.classList.add('hidden');
+        btnImport.classList.add('hidden');
+        detailActions.classList.add('hidden');
+      }
+    });
+
+    function toggleAuth() {
+      if (currentUser) {
+        auth.signOut();
+      } else {
+        const provider = new firebase.auth.GoogleAuthProvider();
+        auth.signInWithPopup(provider).catch(err => {
+          alert('ログインに失敗しました: ' + err.message);
+        });
+      }
+    }
+
+    // Firestore からのリアルタイムデータ受信
+    window.addEventListener('DOMContentLoaded', () => {
+      setupEventListeners();
+
+      db.collection(COLLECTION_NAME).onSnapshot(snapshot => {
+        people = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        document.getElementById('sync-status').textContent =
+          `クラウド同期済（全 ${people.length} 名） ※ 管理者ログインで追加・編集が可能`;
+
+        if (isFirstLoad) {
+          isFirstLoad = false;
+          collapseAllNodes();
+        } else {
+          renderAll();
+        }
+      }, err => {
+        console.error(err);
+        document.getElementById('sync-status').textContent =
+          'エラー：Firebaseの設定（firebaseConfig）を確認してください。';
+      });
+    });
+
+    // ローカルの data.js を一括で Firestore へアップロード（初回移行用）
+    async function importInitialDataToFirestore() {
+      if (!currentUser) return alert('先に管理者ログインしてください。');
+      if (typeof INITIAL_GENEALOGY_DATA === 'undefined') {
+        return alert('data.js が見つかりません。');
+      }
+      if (!confirm(`data.js の ${INITIAL_GENEALOGY_DATA.length} 名をクラウドへ一括登録しますか？`)) return;
+
+      const batch = db.batch();
+      INITIAL_GENEALOGY_DATA.forEach(p => {
+        const { id, ...data } = p;
+        const ref = db.collection(COLLECTION_NAME).doc(id);
+        batch.set(ref, data, { merge: true });
+      });
+      try {
+        await batch.commit();
+        alert('一括移行が完了しました！');
+      } catch (err) {
+        alert('書き込み権限エラー：Firebaseのルールに設定したメールアドレスと一致しているか確認してください。\n' + err.message);
+      }
+    }
+
+    function setupEventListeners() {
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.filter-btn').forEach(b => {
+            b.classList.remove('bg-[#333333]', 'text-white', 'font-bold', 'border-[#555555]', 'active');
+            b.classList.add('bg-white', 'border-[#999999]');
+          });
+          btn.classList.remove('bg-white', 'border-[#999999]');
+          btn.classList.add('bg-[#333333]', 'text-white', 'font-bold', 'border-[#555555]', 'active');
+          
+          currentBranch = btn.dataset.branch;
+          if (currentBranch !== 'all') {
+            people.filter(p => p.branch.includes(currentBranch)).forEach(p => {
+              let curr = p.fatherId ? people.find(x => x.id === p.fatherId) : null;
+              while (curr) {
+                collapsedIds.delete(curr.id);
+                curr = curr.fatherId ? people.find(x => x.id === curr.fatherId) : null;
+              }
+            });
+          }
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll('.era-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.era-btn').forEach(b => {
+            b.classList.remove('bg-[#333333]', 'text-white', 'font-bold', 'border-[#555555]', 'active');
+            b.classList.add('bg-white', 'border-[#999999]');
+          });
+          btn.classList.remove('bg-white', 'border-[#999999]');
+          btn.classList.add('bg-[#333333]', 'text-white', 'font-bold', 'border-[#555555]', 'active');
+          
+          currentEra = btn.dataset.era;
+          if (currentEra !== 'all') {
+            people.filter(p => getEraLabel(p).includes(currentEra)).forEach(p => {
+              let curr = p.fatherId ? people.find(x => x.id === p.fatherId) : null;
+              while (curr) {
+                collapsedIds.delete(curr.id);
+                curr = curr.fatherId ? people.find(x => x.id === curr.fatherId) : null;
+              }
+            });
+          }
+          renderAll();
+        });
+      });
+
+      const searchInput = document.getElementById('search-input');
+      searchInput.addEventListener('input', (e) => {
+        searchQuery = e.target.value.trim().toLowerCase();
+        document.getElementById('clear-search').classList.toggle('hidden', searchQuery === '');
+        renderAll();
+      });
+    }
+
+    function clearSearch() {
+      const searchInput = document.getElementById('search-input');
+      searchInput.value = '';
+      searchQuery = '';
+      document.getElementById('clear-search').classList.add('hidden');
+      renderAll();
+    }
+
+    function switchView(view) {
+      currentView = view;
+      const tabTree = document.getElementById('tab-tree');
+      const tabTable = document.getElementById('tab-table');
+      const viewTree = document.getElementById('view-tree');
+      const viewTable = document.getElementById('view-table');
+      const treeControls = document.getElementById('tree-controls');
+
+      if (view === 'tree') {
+        tabTree.className = 'px-2 py-0.5 text-xs border border-[#555555] bg-[#333333] text-white font-bold';
+        tabTable.className = 'px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]';
+        viewTree.classList.remove('hidden');
+        viewTable.classList.add('hidden');
+        treeControls.classList.remove('hidden');
+      } else {
+        tabTable.className = 'px-2 py-0.5 text-xs border border-[#555555] bg-[#333333] text-white font-bold';
+        tabTree.className = 'px-2 py-0.5 text-xs border border-[#999999] bg-white text-[#222222] hover:bg-[#eeeeee]';
+        viewTable.classList.remove('hidden');
+        viewTree.classList.add('hidden');
+        treeControls.classList.add('hidden');
+      }
+      renderAll();
+    }
+
+    function getBranchTextColor(branch) {
+      if (branch.includes('北家')) return 'text-[#003399]';
+      if (branch.includes('南家')) return 'text-[#880000]';
+      if (branch.includes('式家')) return 'text-[#005522]';
+      if (branch.includes('京家')) return 'text-[#664400]';
+      return 'text-[#444444]';
+    }
+
+    function matchesFilter(person) {
+      const branchMatch = currentBranch === 'all' || person.branch.includes(currentBranch);
+      if (!branchMatch) return false;
+
+      const eraLabel = getEraLabel(person);
+      if (currentEra !== 'all' && !eraLabel.includes(currentEra)) return false;
+
+      if (!searchQuery) return true;
+      const targetText = [
+        person.name,
+        person.reading,
+        person.branch,
+        person.birthYear,
+        person.deathYear,
+        eraLabel,
+        person.isUjinoChoja ? '氏長者' : '',
+        person.office,
+        person.rank,
+        person.posthumous,
+        person.note
+      ].join(' ').toLowerCase();
+      return targetText.includes(searchQuery);
+    }
+
+    function renderAll() {
+      const filteredPeople = people.filter(matchesFilter);
+      document.getElementById('result-count').textContent = `該当：${filteredPeople.length} 名（全 ${people.length} 名中）`;
+
+      renderTreeView(filteredPeople);
+      renderTableView(filteredPeople);
+
+      if (selectedPersonId) {
+        const stillExists = people.find(p => p.id === selectedPersonId);
+        if (stillExists) {
+          showPersonDetail(selectedPersonId);
+        } else {
+          closeDetail();
+        }
+      }
+    }
+
+    function renderTreeView(filteredPeople) {
+      const container = document.getElementById('tree-container');
+      container.innerHTML = '';
+
+      if (filteredPeople.length === 0) {
+        container.innerHTML = `<p class="text-xs text-[#555555] py-6 text-center">該当する人物が見つかりませんでした。</p>`;
+        return;
+      }
+
+      const visibleIds = new Set(filteredPeople.map(p => p.id));
+      const isFiltering = currentBranch !== 'all' || currentEra !== 'all' || searchQuery !== '';
+      const pathIds = new Set(visibleIds);
+      if (isFiltering) {
+        filteredPeople.forEach(p => {
+          let curr = p;
+          while (curr && curr.fatherId) {
+            pathIds.add(curr.fatherId);
+            curr = people.find(x => x.id === curr.fatherId);
+          }
+        });
+      }
+
+      const childrenMap = {};
+      people.forEach(p => {
+        if (!pathIds.has(p.id)) return;
+        const pid = p.fatherId || 'ROOT';
+        if (!childrenMap[pid]) childrenMap[pid] = [];
+        childrenMap[pid].push(p);
+      });
+
+      Object.values(childrenMap).forEach(list => {
+        list.sort((a, b) => a.generation - b.generation);
+      });
+
+      const roots = people.filter(p => pathIds.has(p.id) && (!p.fatherId || !pathIds.has(p.fatherId)));
+
+      roots.forEach(root => {
+        container.appendChild(createTreeNodeElement(root, childrenMap, visibleIds, isFiltering));
+      });
+    }
+
+    function createTreeNodeElement(person, childrenMap, visibleIds, isFiltering) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'tree-node-wrapper mb-1';
+
+      const children = childrenMap[person.id] || [];
+      const hasChildren = children.length > 0;
+      const isCollapsed = collapsedIds.has(person.id);
+      const isDirectMatch = visibleIds.has(person.id);
+      const isSelected = selectedPersonId === person.id;
+
+      const cardRow = document.createElement('div');
+      cardRow.className = 'flex items-start gap-1.5';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      if (hasChildren) {
+        toggleBtn.className = 'toggle-box';
+        toggleBtn.textContent = isCollapsed ? '+' : '-';
+        toggleBtn.title = isCollapsed ? '展開' : '縮小';
+        toggleBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (collapsedIds.has(person.id)) {
+            collapsedIds.delete(person.id);
+          } else {
+            collapsedIds.add(person.id);
+          }
+          renderAll();
+        };
+      } else {
+        toggleBtn.className = 'w-[15px] h-[15px] shrink-0 mt-[3px]';
+      }
+      cardRow.appendChild(toggleBtn);
+
+      const card = document.createElement('div');
+      card.className = `flex-grow max-w-2xl border px-2 py-1 ${
+        isSelected 
+          ? 'bg-[#ffffdd] border-[#444444]' 
+          : isDirectMatch 
+            ? 'bg-white hover:bg-[#f5f8ff] border-[#cccccc]' 
+            : 'bg-[#f9f9f9] border-dashed border-[#cccccc] opacity-65'
+      }`;
+
+      const branchColor = getBranchTextColor(person.branch);
+      const officeText = person.office || '無官';
+      const rankText = person.rank || '無位';
+      const postText = person.posthumous ? `<span class="text-[11px] text-[#555555]">（${escapeHtml(person.posthumous)}）</span>` : '';
+      const chojaBadge = person.isUjinoChoja ? `<span class="text-[11px] font-bold text-[#aa0000]">【氏長者】</span>` : '';
+      const lifespanText = formatLifespan(person);
+      const eraLabel = getEraLabel(person);
+      const eraBadge = (lifespanText || eraLabel)
+        ? `<span class="text-[11px] text-[#555555]">（${lifespanText}${lifespanText && eraLabel ? '・' : ''}${eraLabel ? eraLabel + '時代' : ''}）</span>`
+        : '';
+      const collapsedBadge = isCollapsed ? `<span class="ml-2 text-[11px] text-[#666666]">[以下 ${countDescendants(person.id)}名 省略]</span>` : '';
+
+      card.innerHTML = `
+        <div class="flex flex-wrap items-baseline gap-x-2">
+          <span class="text-[11px] text-[#555555]">[${person.generation}世]</span>
+          <span class="text-[11px] ${branchColor}">[${escapeHtml(person.branch)}]</span>
+          <button type="button" onclick="showPersonDetail('${person.id}')" class="classic-link font-bold text-sm">
+            ${escapeHtml(person.name)}
+          </button>
+          ${chojaBadge}
+          ${eraBadge}
+          <span class="text-xs text-[#222222]">${escapeHtml(officeText)}・${escapeHtml(rankText)}</span>
+          ${postText}
+          ${collapsedBadge}
+        </div>
+        ${person.note ? `<div class="text-[11px] text-[#555555] mt-0.5 pl-1">└ ${escapeHtml(person.note)}</div>` : ''}
+      `;
+
+      cardRow.appendChild(card);
+      wrapper.appendChild(cardRow);
+
+      if (hasChildren && !isCollapsed) {
+        const childrenContainer = document.createElement('div');
+        childrenContainer.className = 'tree-children mt-1';
+        children.forEach(child => {
+          childrenContainer.appendChild(createTreeNodeElement(child, childrenMap, visibleIds, isFiltering));
+        });
+        wrapper.appendChild(childrenContainer);
+      }
+
+      return wrapper;
+    }
+
+    function countDescendants(personId) {
+      let count = 0;
+      const direct = people.filter(p => p.fatherId === personId);
+      count += direct.length;
+      direct.forEach(d => {
+        count += countDescendants(d.id);
+      });
+      return count;
+    }
+
+    function expandAllNodes() {
+      collapsedIds.clear();
+      renderAll();
+    }
+
+    function collapseAllNodes() {
+      collapsedIds.clear();
+      const parentIds = new Set(people.map(p => p.fatherId).filter(Boolean));
+      parentIds.forEach(id => collapsedIds.add(id));
+      renderAll();
+    }
+
+    function collapseToGeneration(gen) {
+      collapsedIds.clear();
+      people.forEach(p => {
+        if (p.generation >= gen) {
+          collapsedIds.add(p.id);
+        }
+      });
+      renderAll();
+    }
+
+    function renderTableView(filteredPeople) {
+      const tbody = document.getElementById('table-body');
+      tbody.innerHTML = '';
+
+      if (filteredPeople.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-[#555555]">該当する人物が見つかりませんでした。</td></tr>`;
+        return;
+      }
+
+      const sorted = [...filteredPeople].sort((a, b) => a.generation - b.generation);
+
+      sorted.forEach(person => {
+        const father = people.find(p => p.id === person.fatherId);
+        const branchColor = getBranchTextColor(person.branch);
+        const isSelected = selectedPersonId === person.id;
+
+        const lifespanText = formatLifespan(person);
+        const eraLabel = getEraLabel(person);
+        const lifespanCell = (lifespanText || eraLabel)
+          ? `${escapeHtml(lifespanText)} ${eraLabel ? `<span class="text-[10px] text-[#003399]">[${escapeHtml(eraLabel)}]</span>` : ''}`
+          : '-';
+
+        const tr = document.createElement('tr');
+        tr.className = isSelected ? 'bg-[#ffffdd]' : 'hover:bg-[#f5f8ff]';
+
+        tr.innerHTML = `
+          <td class="py-1.5 px-2 border-r border-[#cccccc] whitespace-nowrap text-[#444444]">${person.generation}世</td>
+          <td class="py-1.5 px-2 border-r border-[#cccccc] whitespace-nowrap ${branchColor}">${escapeHtml(person.branch)}</td>
+          <td class="py-1.5 px-2 border-r border-[#cccccc] whitespace-nowrap">
+            <button type="button" onclick="showPersonDetail('${person.id}')" class="classic-link font-bold">${escapeHtml(person.name)}</button>
+            ${person.isUjinoChoja ? '<span class="text-[10px] font-bold text-[#aa0000] ml-1">【氏長者】</span>' : ''}
+            <span class="text-[10px] text-[#666666] ml-1">${escapeHtml(person.reading || '')}</span>
+          </td>
+          <td class="py-1.5 px-2 border-r border-[#cccccc] whitespace-nowrap text-[#333333]">${lifespanCell}</td>
+          <td class="py-1.5 px-2 border-r border-[#cccccc] whitespace-nowrap text-[#444444]">
+            ${father ? `<button type="button" onclick="showPersonDetail('${father.id}')" class="classic-link">${escapeHtml(father.name)}</button>` : '-'}
+          </td>
+          <td class="py-1.5 px-2 border-r border-[#cccccc] whitespace-nowrap text-[#111111]">${escapeHtml(person.office || '無官')}</td>
+          <td class="py-1.5 px-2 border-r border-[#cccccc] whitespace-nowrap text-[#111111]">${escapeHtml(person.rank || '無位')}</td>
+          <td class="py-1.5 px-2 border-r border-[#cccccc] whitespace-nowrap text-[#333333]">${escapeHtml(person.posthumous || '-')}</td>
+          <td class="py-1.5 px-2 text-[#444444] max-w-xs truncate" title="${escapeHtml(person.note || '')}">${escapeHtml(person.note || '-')}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function showPersonDetail(id) {
+      const person = people.find(p => p.id === id);
+      if (!person) return;
+
+      selectedPersonId = id;
+
+      let curr = person;
+      while (curr) {
+        collapsedIds.delete(curr.id);
+        curr = curr.fatherId ? people.find(p => p.id === curr.fatherId) : null;
+      }
+
+      document.getElementById('detail-empty').classList.add('hidden');
+      document.getElementById('detail-content').classList.remove('hidden');
+      document.getElementById('btn-close-detail').classList.remove('hidden');
+
+      document.getElementById('det-gen').textContent = `${person.generation}世`;
+      const branchEl = document.getElementById('det-branch');
+      branchEl.textContent = person.branch;
+      branchEl.className = `font-bold ${getBranchTextColor(person.branch)}`;
+      document.getElementById('det-choja').classList.toggle('hidden', !person.isUjinoChoja);
+
+      document.getElementById('det-reading').textContent = person.reading || '（読み未登録）';
+      document.getElementById('det-name').textContent = person.name;
+
+      const lifespanText = formatLifespan(person);
+      const eraLabel = getEraLabel(person);
+      document.getElementById('det-lifespan').textContent =
+        (lifespanText || eraLabel) ? `${lifespanText}（${eraLabel ? eraLabel + '時代' : '時代不詳'}）` : '不詳';
+
+      document.getElementById('det-office').textContent = person.office || '無官';
+      document.getElementById('det-rank').textContent = person.rank || '無位';
+      document.getElementById('det-posthumous').textContent = person.posthumous || 'なし';
+      document.getElementById('det-note').textContent = person.note || '記載なし';
+
+      const fatherEl = document.getElementById('det-father');
+      const father = people.find(p => p.id === person.fatherId);
+      if (father) {
+        fatherEl.innerHTML = `<button type="button" onclick="showPersonDetail('${father.id}')" class="classic-link">${escapeHtml(father.name)}（${father.generation}世）</button>`;
+      } else {
+        fatherEl.textContent = 'なし（始祖）';
+      }
+
+      const childrenEl = document.getElementById('det-children');
+      const children = people.filter(p => p.fatherId === person.id);
+      if (children.length > 0) {
+        childrenEl.innerHTML = children.map(c => 
+          `<button type="button" onclick="showPersonDetail('${c.id}')" class="classic-link">${escapeHtml(c.name)}</button>`
+        ).join('、');
+      } else {
+        childrenEl.textContent = '登録なし';
+      }
+
+      document.getElementById('btn-add-child').onclick = () => openAddModal(person.id);
+      document.getElementById('btn-edit-person').onclick = () => openEditModal(person.id);
+      document.getElementById('btn-delete-person').onclick = () => deletePerson(person.id);
+
+      if (currentView === 'tree') {
+        renderTreeView(people.filter(matchesFilter));
+      } else {
+        renderTableView(people.filter(matchesFilter));
+      }
+    }
+
+    function closeDetail() {
+      selectedPersonId = null;
+      document.getElementById('detail-empty').classList.remove('hidden');
+      document.getElementById('detail-content').classList.add('hidden');
+      document.getElementById('btn-close-detail').classList.add('hidden');
+      renderAll();
+    }
+
+    function populateFatherSelect(selectedFatherId, excludeId = null) {
+      const select = document.getElementById('form-fatherId');
+      select.innerHTML = '<option value="">（なし / 最上位として表示）</option>';
+      
+      const sorted = [...people].sort((a, b) => a.generation - b.generation);
+      sorted.forEach(p => {
+        if (p.id === excludeId) return;
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = `${p.generation}世：${p.name}（${p.branch}）`;
+        if (p.id === selectedFatherId) opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    function openAddModal(defaultFatherId = '') {
+      if (!currentUser) return alert('編集するには管理者ログインが必要です。');
+      document.getElementById('modal-title').textContent = '新規人物の追加';
+      document.getElementById('person-form').reset();
+      document.getElementById('form-id').value = '';
+      updateModalEraPreview();
+
+      if (defaultFatherId) {
+        const father = people.find(p => p.id === defaultFatherId);
+        if (father) {
+          document.getElementById('form-generation').value = father.generation + 1;
+          document.getElementById('form-branch').value = father.branch;
+        }
+      } else {
+        document.getElementById('form-generation').value = 1;
+      }
+
+      populateFatherSelect(defaultFatherId);
+      document.getElementById('person-modal').classList.remove('hidden');
+    }
+
+    function openEditModal(personId) {
+      if (!currentUser) return alert('編集するには管理者ログインが必要です。');
+      const person = people.find(p => p.id === personId);
+      if (!person) return;
+
+      document.getElementById('modal-title').textContent = `項目編集：${person.name}`;
+      document.getElementById('form-id').value = person.id;
+      document.getElementById('form-name').value = person.name;
+      document.getElementById('form-reading').value = person.reading || '';
+      document.getElementById('form-generation').value = person.generation;
+      document.getElementById('form-branch').value = person.branch;
+      document.getElementById('form-birthYear').value = person.birthYear || '';
+      document.getElementById('form-deathYear').value = person.deathYear || '';
+      updateModalEraPreview();
+      document.getElementById('form-office').value = person.office || '';
+      document.getElementById('form-rank').value = person.rank || '';
+      document.getElementById('form-posthumous').value = person.posthumous || '';
+      document.getElementById('form-note').value = person.note || '';
+      document.getElementById('form-isUjinoChoja').checked = Boolean(person.isUjinoChoja);
+
+      populateFatherSelect(person.fatherId || '', person.id);
+      document.getElementById('person-modal').classList.remove('hidden');
+    }
+
+    function closePersonModal() {
+      document.getElementById('person-modal').classList.add('hidden');
+    }
+
+    // Firestore への追加・更新
+    async function savePerson(event) {
+      event.preventDefault();
+      if (!currentUser) return alert('管理者ログインが必要です。');
+
+      const existingId = document.getElementById('form-id').value;
+      const docId = existingId || 'person_' + Date.now();
+      const fatherIdVal = document.getElementById('form-fatherId').value;
+      const bYearVal = document.getElementById('form-birthYear').value.trim();
+      const dYearVal = document.getElementById('form-deathYear').value.trim();
+
+      const personData = {
+        name: document.getElementById('form-name').value.trim(),
+        reading: document.getElementById('form-reading').value.trim(),
+        generation: parseInt(document.getElementById('form-generation').value, 10) || 1,
+        branch: document.getElementById('form-branch').value.trim(),
+        fatherId: fatherIdVal === '' ? null : fatherIdVal,
+        birthYear: bYearVal ? parseInt(bYearVal, 10) : null,
+        deathYear: dYearVal ? parseInt(dYearVal, 10) : null,
+        isUjinoChoja: document.getElementById('form-isUjinoChoja').checked,
+        office: document.getElementById('form-office').value.trim(),
+        rank: document.getElementById('form-rank').value.trim(),
+        posthumous: document.getElementById('form-posthumous').value.trim(),
+        note: document.getElementById('form-note').value.trim()
+      };
+
+      try {
+        await db.collection(COLLECTION_NAME).doc(docId).set(personData);
+        if (!existingId && personData.fatherId) {
+          collapsedIds.delete(personData.fatherId);
+        }
+        closePersonModal();
+        selectedPersonId = docId;
+      } catch (err) {
+        alert('保存に失敗しました（権限を確認してください）: ' + err.message);
+      }
+    }
+
+    // Firestore からの削除
+    async function deletePerson(personId) {
+      if (!currentUser) return alert('管理者ログインが必要です。');
+      const person = people.find(p => p.id === personId);
+      if (!person) return;
+      if (!confirm(`「${person.name}」を削除しますか？`)) return;
+
+      try {
+        const batch = db.batch();
+        people.forEach(p => {
+          if (p.fatherId === personId) {
+            batch.update(db.collection(COLLECTION_NAME).doc(p.id), {
+              fatherId: person.fatherId || null
+            });
+          }
+        });
+        batch.delete(db.collection(COLLECTION_NAME).doc(personId));
+        await batch.commit();
+        closeDetail();
+      } catch (err) {
+        alert('削除に失敗しました: ' + err.message);
+      }
+    }
+
+    function openExportModal() {
+      const formattedJson = JSON.stringify(people, null, 2);
+      const exportCode = `const INITIAL_GENEALOGY_DATA = ${formattedJson};`;
+      document.getElementById('export-textarea').value = exportCode;
+      document.getElementById('copy-feedback').classList.add('hidden');
+      document.getElementById('export-modal').classList.remove('hidden');
+    }
+
+    function closeExportModal() {
+      document.getElementById('export-modal').classList.add('hidden');
+    }
+
+    function copyExportData() {
+      const textarea = document.getElementById('export-textarea');
+      textarea.select();
+      textarea.setSelectionRange(0, 99999);
+      document.execCommand('copy');
+
+      const feedback = document.getElementById('copy-feedback');
+      feedback.classList.remove('hidden');
+      setTimeout(() => feedback.classList.add('hidden'), 2500);
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>
