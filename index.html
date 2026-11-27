@@ -588,12 +588,9 @@
     <p>藤原氏系譜資料集 ／ クラウド同期データベース版</p>
   </footer>
 
-  <!-- 初期移行用のローカル data.js（存在しなくてもエラーにならないよう optional 扱い） -->
+  <!-- 初期移行用のローカル data.js -->
   <script src="./data.js"></script>
   <script>
-    // =========================================================================
-    
-    // =========================================================================
     const firebaseConfig = {
       apiKey: "AIzaSyAowObr6L4yjeEbemBlnexgcLJinVRYVxU",
       authDomain: "fujirawa-keizu.firebaseapp.com",
@@ -607,6 +604,7 @@
     const auth = firebase.auth();
     const db = firebase.firestore();
     const COLLECTION_NAME = 'fujiwara_people';
+    const ADMIN_EMAILS = ['0611tatata@gmail.com'];
 
     let people = [];
     let currentUser = null;
@@ -669,8 +667,14 @@
       }
     }
 
-    // 認証状態の監視（ログイン時のみ追加・編集ボタンを表示）
+    // 認証状態の監視（許可されたメールアドレスのみ編集権限を付与）
     auth.onAuthStateChanged(user => {
+      if (user && !ADMIN_EMAILS.includes(user.email)) {
+        alert('管理者権限のないアカウントです。');
+        auth.signOut();
+        return;
+      }
+
       currentUser = user;
       const btnAuth = document.getElementById('btn-auth');
       const btnAddTop = document.getElementById('btn-add-top');
@@ -697,6 +701,7 @@
         auth.signOut();
       } else {
         const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
         auth.signInWithPopup(provider).catch(err => {
           alert('ログインに失敗しました: ' + err.message);
         });
@@ -721,13 +726,15 @@
       }, err => {
         console.error(err);
         document.getElementById('sync-status').textContent =
-          'エラー：Firebaseの設定（firebaseConfig）を確認してください。';
+          'エラー：Firebaseの設定または通信状態を確認してください。';
       });
     });
 
     // ローカルの data.js を一括で Firestore へアップロード（初回移行用）
     async function importInitialDataToFirestore() {
-      if (!currentUser) return alert('先に管理者ログインしてください。');
+      if (!currentUser || !ADMIN_EMAILS.includes(currentUser.email)) {
+        return alert('管理者権限が必要です。');
+      }
       if (typeof INITIAL_GENEALOGY_DATA === 'undefined') {
         return alert('data.js が見つかりません。');
       }
@@ -743,7 +750,7 @@
         await batch.commit();
         alert('一括移行が完了しました！');
       } catch (err) {
-        alert('書き込み権限エラー：Firebaseのルールに設定したメールアドレスと一致しているか確認してください。\n' + err.message);
+        alert('書き込み権限エラー：Firebaseのルール設定を確認してください。\n' + err.message);
       }
     }
 
@@ -1175,7 +1182,9 @@
     }
 
     function openAddModal(defaultFatherId = '') {
-      if (!currentUser) return alert('編集するには管理者ログインが必要です。');
+      if (!currentUser || !ADMIN_EMAILS.includes(currentUser.email)) {
+        return alert('編集するには管理者ログインが必要です。');
+      }
       document.getElementById('modal-title').textContent = '新規人物の追加';
       document.getElementById('person-form').reset();
       document.getElementById('form-id').value = '';
@@ -1196,7 +1205,9 @@
     }
 
     function openEditModal(personId) {
-      if (!currentUser) return alert('編集するには管理者ログインが必要です。');
+      if (!currentUser || !ADMIN_EMAILS.includes(currentUser.email)) {
+        return alert('編集するには管理者ログインが必要です。');
+      }
       const person = people.find(p => p.id === personId);
       if (!person) return;
 
@@ -1226,7 +1237,9 @@
     // Firestore への追加・更新
     async function savePerson(event) {
       event.preventDefault();
-      if (!currentUser) return alert('管理者ログインが必要です。');
+      if (!currentUser || !ADMIN_EMAILS.includes(currentUser.email)) {
+        return alert('管理者権限が必要です。');
+      }
 
       const existingId = document.getElementById('form-id').value;
       const docId = existingId || 'person_' + Date.now();
@@ -1263,7 +1276,9 @@
 
     // Firestore からの削除
     async function deletePerson(personId) {
-      if (!currentUser) return alert('管理者ログインが必要です。');
+      if (!currentUser || !ADMIN_EMAILS.includes(currentUser.email)) {
+        return alert('管理者権限が必要です。');
+      }
       const person = people.find(p => p.id === personId);
       if (!person) return;
       if (!confirm(`「${person.name}」を削除しますか？`)) return;
