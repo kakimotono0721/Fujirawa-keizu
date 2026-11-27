@@ -43,10 +43,11 @@
     .classic-btn:active {
       background-color: #d5d5d5;
     }
+    /* 系図の罫線（スマホ時はインデント幅を少し詰める） */
     .tree-children {
       position: relative;
-      padding-left: 18px;
-      margin-left: 7px;
+      padding-left: 12px;
+      margin-left: 5px;
       border-left: 1px solid #777777;
     }
     .tree-node-wrapper {
@@ -56,10 +57,20 @@
       content: "";
       position: absolute;
       top: 11px;
-      left: -18px;
-      width: 18px;
+      left: -12px;
+      width: 12px;
       height: 1px;
       background-color: #777777;
+    }
+    @media (min-width: 640px) {
+      .tree-children {
+        padding-left: 18px;
+        margin-left: 7px;
+      }
+      .tree-node-wrapper::before {
+        left: -18px;
+        width: 18px;
+      }
     }
     .tree-root > .tree-node-wrapper::before {
       display: none;
@@ -100,7 +111,7 @@
       <div class="flex flex-wrap items-center gap-1.5">
         <button id="btn-auth" onclick="toggleAuth()" class="classic-btn">管理者ログイン</button>
         <button id="btn-add-top" onclick="openAddModal('')" class="hidden classic-btn font-bold">新規人物追加</button>
-        <button id="btn-import-js" onclick="importInitialDataToFirestore()" class="hidden classic-btn">data.js一括移行（初期化：基本触るな）</button>
+        <button id="btn-import-js" onclick="importInitialDataToFirestore()" class="hidden classic-btn">data.js一括移行</button>
         <button onclick="openExportModal()" class="classic-btn">データコード出力</button>
       </div>
     </div>
@@ -163,6 +174,19 @@
     
     <!-- 左側：系図・一覧表 -->
     <div class="flex-grow min-w-0">
+      <!-- 起点表示中のバナー -->
+      <div id="root-banner" class="hidden mb-2 px-2.5 py-1.5 bg-[#eef4ff] border border-[#6688cc] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div>
+          <span class="font-bold text-[#003399]">◆ 起点表示中：</span>
+          <span id="root-banner-name" class="font-bold text-[#111111]"></span>
+          <span class="text-[#555555]">（この人物を左端として子孫を表示しています）</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-root-parent" onclick="moveRootToParent()" class="hidden classic-btn text-[11px]">[1つ上の親を起点にする]</button>
+          <button onclick="resetFocusRoot()" class="classic-btn font-bold text-[11px]">[全体（始祖）に戻す]</button>
+        </div>
+      </div>
+
       <div class="flex flex-wrap items-center justify-between gap-2 mb-2 pb-1 border-b border-[#aaaaaa] text-xs">
         <div id="result-count" class="font-bold text-[#333333]">該当：0 名</div>
         <div id="tree-controls" class="flex items-center gap-2">
@@ -175,7 +199,7 @@
 
       <!-- 1. 階層ツリービュー -->
       <div id="view-tree" class="bg-white border border-[#999999] p-3 sm:p-4 overflow-x-auto">
-        <div id="tree-container" class="tree-root min-w-[320px]"></div>
+        <div id="tree-container" class="tree-root inline-block min-w-full"></div>
       </div>
 
       <!-- 2. 一覧テーブルビュー -->
@@ -221,6 +245,13 @@
               <span class="text-[#444444]">（<span id="det-gen">1世</span> / <span id="det-branch" class="font-bold">始祖</span>）</span>
               <span id="det-choja" class="hidden text-xs font-bold text-[#aa0000]">【藤原氏長者】</span>
             </div>
+          </div>
+
+          <!-- 起点表示ボタン（閲覧者・管理者どちらも利用可能） -->
+          <div>
+            <button id="btn-set-root" class="classic-btn w-full text-center py-1 font-bold text-[#003399]">
+              この人物を起点（左端）にして系図を表示
+            </button>
           </div>
 
           <table class="w-full border border-[#999999] border-collapse bg-white">
@@ -614,6 +645,7 @@
     let currentEra = 'all';
     let searchQuery = '';
     let selectedPersonId = null;
+    let focusRootId = null; // 起点表示中の人物ID（nullなら全体表示）
     let collapsedIds = new Set();
 
     // 世代順 → 生年（年齢）順で並べ替える共通比較関数
@@ -673,6 +705,52 @@
       } else {
         inputEl.removeAttribute('list');
       }
+    }
+
+    // 任意の人物を起点（ルート）に設定
+    function setFocusRoot(personId) {
+      const target = people.find(p => p.id === personId);
+      if (!target) return;
+      focusRootId = personId;
+      collapsedIds.delete(personId); // 起点自身の子は展開
+      if (currentView !== 'tree') {
+        switchView('tree');
+      } else {
+        renderAll();
+      }
+    }
+
+    // 1つ上の親を起点に変更
+    function moveRootToParent() {
+      if (!focusRootId) return;
+      const curr = people.find(p => p.id === focusRootId);
+      if (curr && curr.fatherId) {
+        setFocusRoot(curr.fatherId);
+      } else {
+        resetFocusRoot();
+      }
+    }
+
+    // 起点表示を解除して全体に戻す
+    function resetFocusRoot() {
+      focusRootId = null;
+      renderAll();
+    }
+
+    // 指定した personId とそのすべての子孫IDの Set を取得
+    function getSubtreeIdSet(rootId) {
+      const set = new Set([rootId]);
+      let added = true;
+      while (added) {
+        added = false;
+        people.forEach(p => {
+          if (p.fatherId && set.has(p.fatherId) && !set.has(p.id)) {
+            set.add(p.id);
+            added = true;
+          }
+        });
+      }
+      return set;
     }
 
     // 認証状態の監視（許可されたメールアドレスのみ編集権限を付与）
@@ -857,7 +935,9 @@
       return 'text-[#444444]';
     }
 
-    function matchesFilter(person) {
+    function matchesFilter(person, allowedSubtreeIds = null) {
+      if (allowedSubtreeIds && !allowedSubtreeIds.has(person.id)) return false;
+
       const branchMatch = currentBranch === 'all' || person.branch.includes(currentBranch);
       if (!branchMatch) return false;
 
@@ -881,11 +961,37 @@
       return targetText.includes(searchQuery);
     }
 
-    function renderAll() {
-      const filteredPeople = people.filter(matchesFilter);
-      document.getElementById('result-count').textContent = `該当：${filteredPeople.length} 名（全 ${people.length} 名中）`;
+    function updateRootBanner() {
+      const banner = document.getElementById('root-banner');
+      if (!focusRootId) {
+        banner.classList.add('hidden');
+        return;
+      }
+      const rootPerson = people.find(p => p.id === focusRootId);
+      if (!rootPerson) {
+        focusRootId = null;
+        banner.classList.add('hidden');
+        return;
+      }
+      banner.classList.remove('hidden');
+      document.getElementById('root-banner-name').textContent = `${rootPerson.name}（${rootPerson.generation}世・${rootPerson.branch}）`;
+      const parentBtn = document.getElementById('btn-root-parent');
+      if (rootPerson.fatherId && people.some(p => p.id === rootPerson.fatherId)) {
+        parentBtn.classList.remove('hidden');
+      } else {
+        parentBtn.classList.add('hidden');
+      }
+    }
 
-      renderTreeView(filteredPeople);
+    function renderAll() {
+      updateRootBanner();
+      const allowedSubtreeIds = focusRootId ? getSubtreeIdSet(focusRootId) : null;
+      const filteredPeople = people.filter(p => matchesFilter(p, allowedSubtreeIds));
+      const scopeTotal = allowedSubtreeIds ? allowedSubtreeIds.size : people.length;
+
+      document.getElementById('result-count').textContent = `該当：${filteredPeople.length} 名（対象 ${scopeTotal} 名中）`;
+
+      renderTreeView(filteredPeople, allowedSubtreeIds);
       renderTableView(filteredPeople);
 
       if (selectedPersonId) {
@@ -898,7 +1004,7 @@
       }
     }
 
-    function renderTreeView(filteredPeople) {
+    function renderTreeView(filteredPeople, allowedSubtreeIds = null) {
       const container = document.getElementById('tree-container');
       container.innerHTML = '';
 
@@ -914,6 +1020,7 @@
         filteredPeople.forEach(p => {
           let curr = p;
           while (curr && curr.fatherId) {
+            if (allowedSubtreeIds && !allowedSubtreeIds.has(curr.fatherId)) break;
             pathIds.add(curr.fatherId);
             curr = people.find(x => x.id === curr.fatherId);
           }
@@ -932,9 +1039,15 @@
         list.sort(comparePeopleByGenAndBirth);
       });
 
-      const roots = people
-        .filter(p => pathIds.has(p.id) && (!p.fatherId || !pathIds.has(p.fatherId)))
-        .sort(comparePeopleByGenAndBirth);
+      let roots = [];
+      if (focusRootId && pathIds.has(focusRootId)) {
+        const focusNode = people.find(p => p.id === focusRootId);
+        if (focusNode) roots = [focusNode];
+      } else {
+        roots = people
+          .filter(p => pathIds.has(p.id) && (!p.fatherId || !pathIds.has(p.fatherId)))
+          .sort(comparePeopleByGenAndBirth);
+      }
 
       roots.forEach(root => {
         container.appendChild(createTreeNodeElement(root, childrenMap, visibleIds, isFiltering));
@@ -974,8 +1087,9 @@
       }
       cardRow.appendChild(toggleBtn);
 
+      /* 最小幅を確保し、深い世代でもカードが1文字幅に潰れないようにする */
       const card = document.createElement('div');
-      card.className = `flex-grow max-w-2xl border px-2 py-1 ${
+      card.className = `min-w-[260px] sm:min-w-[360px] max-w-2xl border px-2 py-1 ${
         isSelected 
           ? 'bg-[#ffffdd] border-[#444444]' 
           : isDirectMatch 
@@ -993,7 +1107,10 @@
       const eraBadge = (lifespanText || eraLabel)
         ? `<span class="text-[11px] text-[#555555]">（${lifespanText}${lifespanText && eraLabel ? '・' : ''}${eraLabel ? eraLabel + '時代' : ''}）</span>`
         : '';
-      const collapsedBadge = isCollapsed ? `<span class="ml-2 text-[11px] text-[#666666]">[以下 ${countDescendants(person.id)}名 省略]</span>` : '';
+      const collapsedBadge = isCollapsed ? `<span class="ml-1 text-[11px] text-[#666666]">[以下 ${countDescendants(person.id)}名 省略]</span>` : '';
+      const setRootLink = (hasChildren && focusRootId !== person.id)
+        ? `<button type="button" onclick="setFocusRoot('${person.id}')" class="ml-auto text-[11px] text-[#0055aa] hover:underline shrink-0" title="この人物を左端にして子孫を表示">[起点]</button>`
+        : '';
 
       card.innerHTML = `
         <div class="flex flex-wrap items-baseline gap-x-2">
@@ -1007,6 +1124,7 @@
           <span class="text-xs text-[#222222]">${escapeHtml(officeText)}・${escapeHtml(rankText)}</span>
           ${postText}
           ${collapsedBadge}
+          ${setRootLink}
         </div>
         ${person.note ? `<div class="text-[11px] text-[#555555] mt-0.5 pl-1">└ ${escapeHtml(person.note)}</div>` : ''}
       `;
@@ -1129,6 +1247,15 @@
       document.getElementById('det-reading').textContent = person.reading || '（読み未登録）';
       document.getElementById('det-name').textContent = person.name;
 
+      const btnSetRoot = document.getElementById('btn-set-root');
+      if (focusRootId === person.id) {
+        btnSetRoot.textContent = '現在この人物が起点です（全体に戻す）';
+        btnSetRoot.onclick = () => resetFocusRoot();
+      } else {
+        btnSetRoot.textContent = 'この人物を起点（左端）にして系図を表示';
+        btnSetRoot.onclick = () => setFocusRoot(person.id);
+      }
+
       const lifespanText = formatLifespan(person);
       const eraLabel = getEraLabel(person);
       document.getElementById('det-lifespan').textContent =
@@ -1161,10 +1288,11 @@
       document.getElementById('btn-edit-person').onclick = () => openEditModal(person.id);
       document.getElementById('btn-delete-person').onclick = () => deletePerson(person.id);
 
+      const allowedSubtreeIds = focusRootId ? getSubtreeIdSet(focusRootId) : null;
       if (currentView === 'tree') {
-        renderTreeView(people.filter(matchesFilter));
+        renderTreeView(people.filter(p => matchesFilter(p, allowedSubtreeIds)), allowedSubtreeIds);
       } else {
-        renderTableView(people.filter(matchesFilter));
+        renderTableView(people.filter(p => matchesFilter(p, allowedSubtreeIds)));
       }
     }
 
@@ -1304,6 +1432,7 @@
         });
         batch.delete(db.collection(COLLECTION_NAME).doc(personId));
         await batch.commit();
+        if (focusRootId === personId) focusRootId = null;
         closeDetail();
       } catch (err) {
         alert('削除に失敗しました: ' + err.message);
